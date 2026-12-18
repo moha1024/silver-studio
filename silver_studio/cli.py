@@ -11,6 +11,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("input", help="مسیر تصویر ورودی")
     p.add_argument("output", help="مسیر تصویر خروجی (jpg/png)")
+    p.add_argument("--mode", choices=["studio", "crop"], default="studio",
+                   help="studio = پایپ‌لاین کامل، crop = فقط کراپ بدون تغییر رنگ و کیفیت")
+    p.add_argument("--aspect", default="1:1",
+                   help="نسبت ابعاد کادر در حالت crop، مثل 1:1 یا 16:9 یا 4:3")
     p.add_argument("--margin", type=float, default=0.10,
                    help="فاصله‌ی محصول تا کادر، کسری از ضلع کادر (پیش‌فرض 0.10 = ۱۰٪ از هر طرف)")
     p.add_argument("--size", type=int, default=1600, help="ضلع کادر خروجی بر حسب پیکسل")
@@ -32,7 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def config_from_args(args: argparse.ArgumentParser) -> StudioConfig:
+    aw, ah = (float(v) for v in args.aspect.split(":"))
     return StudioConfig(
+        mode=args.mode,
+        aspect_ratio=aw / ah,
         output_size=args.size,
         margin=args.margin,
         bg_brightness=args.bg_brightness,
