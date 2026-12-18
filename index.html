@@ -48,27 +48,42 @@
     <div id="drop">عکس‌ها را اینجا بکشید یا کلیک کنید (چند فایل هم ممکن است)<input id="file" type="file" accept="image/*" multiple class="hidden"></div>
     <div id="status"></div>
 
+    <div class="ctl"><label>حالت کار
+      <select id="mode">
+        <option value="crop" selected>کراپ ساده (بدون تغییر رنگ و کیفیت)</option>
+        <option value="studio">استودیوی کامل (پس‌زمینه، نقره، کیفیت)</option>
+      </select></label></div>
+    <div class="ctl crop-only"><label>نسبت ابعاد کادر
+      <select id="aspect">
+        <option value="1:1" selected>مربع 1:1</option>
+        <option value="16:9">افقی 16:9</option>
+        <option value="4:3">افقی 4:3</option>
+        <option value="3:2">افقی 3:2</option>
+        <option value="9:16">عمودی 9:16</option>
+        <option value="3:4">عمودی 3:4</option>
+        <option value="2:3">عمودی 2:3</option>
+      </select></label></div>
     <div class="ctl"><label>فاصله‌ی محصول تا کادر <output id="o-margin">10٪</output></label>
       <input id="margin" type="range" min="2" max="30" step="1" value="10"></div>
-    <div class="ctl"><label>ضلع کادر خروجی <output id="o-size">1600px</output></label>
+    <div class="ctl studio-only"><label>ضلع کادر خروجی <output id="o-size">1600px</output></label>
       <input id="size" type="range" min="800" max="2400" step="100" value="1600"></div>
-    <div class="ctl"><label>روشنایی پس‌زمینه <output id="o-bg">65٪</output></label>
+    <div class="ctl studio-only"><label>روشنایی پس‌زمینه <output id="o-bg">65٪</output></label>
       <input id="bg" type="range" min="0" max="100" step="5" value="65"></div>
-    <div class="ctl"><label>روشنایی محصول <output id="o-pbright">0٪</output></label>
+    <div class="ctl studio-only"><label>روشنایی محصول <output id="o-pbright">0٪</output></label>
       <input id="pbright" type="range" min="0" max="60" step="5" value="0"></div>
-    <div class="ctl"><label>شدت تصحیح رنگ نقره <output id="o-silver">85٪</output></label>
+    <div class="ctl studio-only"><label>شدت تصحیح رنگ نقره <output id="o-silver">85٪</output></label>
       <input id="silver" type="range" min="0" max="100" step="5" value="85"></div>
-    <div class="ctl"><label>آستانه‌ی محافظت نگین <output id="o-gem">80</output></label>
+    <div class="ctl studio-only"><label>آستانه‌ی محافظت نگین <output id="o-gem">80</output></label>
       <input id="gem" type="range" min="30" max="140" step="5" value="80"></div>
     <div class="ctl"><label>نرمی لبه‌ی ماسک <output id="o-soft">3</output></label>
       <input id="soft" type="range" min="1" max="10" step="1" value="3"></div>
-    <div class="ctl"><label>شارپ‌کردن
+    <div class="ctl studio-only"><label>شارپ‌کردن
       <select id="sharpen">
         <option value="auto" selected>خودکار (فقط در صورت تاری)</option>
         <option value="always">همیشه</option>
         <option value="never">هرگز</option>
       </select></label></div>
-    <div class="ctl row">
+    <div class="ctl studio-only row">
       <label><input id="denoise" type="checkbox" checked> دونواز</label>
       <label><input id="shadow" type="checkbox" checked> سایه‌ی تماس</label>
     </div>
@@ -97,6 +112,8 @@ const SilverStudio = (() => {
 'use strict';
 
 const DEFAULT_CONFIG = {
+  mode: 'crop',
+  aspectRatio: 1,
   outputSize: 1600,
   margin: 0.10,
   bgBrightness: 0.65,
@@ -605,8 +622,38 @@ function compose(img, mask, soft, fillColor, cfg) {
   return { width: size, height: size, data: out };
 }
 
+function cropToFrame(img, mask, cfg) {
+  const w = img.width, h = img.height;
+  const [x0, y0, x1, y1] = productBBox(mask, w, h);
+  const pw = Math.max(1, x1 - x0), ph = Math.max(1, y1 - y0);
+  const m = clamp(cfg.margin || 0, 0, 0.45);
+  const R = cfg.aspectRatio || 1;
+  const denom = 1 - 2 * m;
+  let fw = Math.max(pw / denom, (R * ph) / denom);
+  let fh = fw / R;
+  fw = Math.ceil(fw); fh = Math.ceil(fh);
+
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  let fx = cx - fw / 2, fy = cy - fh / 2;
+  fx = fw >= w ? (w - fw) / 2 : clamp(fx, 0, w - fw);
+  fy = fh >= h ? (h - fh) / 2 : clamp(fy, 0, h - fh);
+  const sx = Math.round(fx), sy = Math.round(fy);
+
+  const out = new Uint8ClampedArray(fw * fh * 4);
+  for (let y = 0; y < fh; y++) {
+    const syy = clamp(sy + y, 0, h - 1);
+    for (let x = 0; x < fw; x++) {
+      const sxx = clamp(sx + x, 0, w - 1);
+      const p = (y * fw + x) * 4, q = (syy * w + sxx) * 4;
+      out[p] = img.data[q]; out[p + 1] = img.data[q + 1]; out[p + 2] = img.data[q + 2]; out[p + 3] = 255;
+    }
+  }
+  return { width: fw, height: fh, data: out };
+}
+
 function processImage(img, mask, soft, cfg) {
   cfg = Object.assign({}, DEFAULT_CONFIG, cfg);
+  if (cfg.mode === 'crop') return cropToFrame(img, mask, cfg);
   if (!soft) soft = maskToSoft(mask, img.width, img.height);
   const stage1 = liftBackground(img, mask, cfg);
   const stage2 = correctSilver(stage1, mask, cfg);
@@ -621,7 +668,7 @@ return {
   largestComponent, cleanMask, softAlpha, maskToSoft, grayOf, blurScore,
   needsEnhancement, liftBackground, correctSilver, brightenProduct,
   enhanceQuality, median3x3, bgMedianColor, resizeImage, resizeFloat,
-  resizeMask, productBBox, compose, processImage, cropData, cropFloat, cropMask,
+  resizeMask, productBBox, compose, processImage, cropToFrame, cropData, cropFloat, cropMask,
 };
 })();
 </script>
@@ -797,7 +844,10 @@ let runTimer = null;
 let busy = false;
 
 function readConfig() {
+  const [aw, ah] = $('aspect').value.split(':').map(Number);
   return {
+    mode: $('mode').value,
+    aspectRatio: aw / ah,
     outputSize: +$('size').value,
     margin: +$('margin').value / 100,
     bgBrightness: +$('bg').value / 100,
@@ -819,6 +869,11 @@ function syncOutputs() {
   $('o-silver').textContent = $('silver').value + '٪';
   $('o-gem').textContent = $('gem').value;
   $('o-soft').textContent = $('soft').value;
+}
+
+function syncModeVisibility() {
+  const crop = $('mode').value === 'crop';
+  document.querySelectorAll('.studio-only').forEach(el => el.classList.toggle('hidden', crop));
 }
 
 function drawTo(canvas, image) {
@@ -924,14 +979,16 @@ async function runBatch() {
 async function runSingleFull() {
   if (!items.length) return;
   const it = items[0];
-  setStatus('در حال پردازش...');
+  const cfg = readConfig();
+  setStatus(cfg.mode === 'crop' ? 'در حال کراپ...' : 'در حال پردازش...');
   await new Promise(r => setTimeout(r, 10));
-  await processItem(it, readConfig());
+  await processItem(it, cfg);
   drawTo($('result'), it.processed);
-  setStatus('پردازش کامل شد');
+  setStatus(cfg.mode === 'crop' ? 'کراپ کامل شد' : 'پردازش کامل شد');
 }
 
 async function runSingleCompose() {
+  if ($('mode').value === 'crop') { runSingleFull(); return; }
   if (!items.length || !items[0].processed) { runSingleFull(); return; }
   const it = items[0];
   const cfg = readConfig();
@@ -981,6 +1038,8 @@ function scheduleRecompose() {
   $(id).addEventListener('input', () => { syncOutputs(); scheduleRefull(); }));
 ['margin', 'size', 'soft'].forEach(id =>
   $(id).addEventListener('input', () => { syncOutputs(); scheduleRecompose(); }));
+$('mode').addEventListener('change', () => { syncModeVisibility(); scheduleRefull(); });
+$('aspect').addEventListener('change', scheduleRefull);
 $('sharpen').addEventListener('change', scheduleRefull);
 $('denoise').addEventListener('change', scheduleRefull);
 $('shadow').addEventListener('change', scheduleRefull);
@@ -1010,6 +1069,7 @@ $('downloadAll').addEventListener('click', async () => {
 });
 
 syncOutputs();
+syncModeVisibility();
 if (typeof ort !== 'undefined') {
   ort.env.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency || 2);
 }

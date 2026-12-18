@@ -15,13 +15,19 @@ from .segmentation import segment_product
 from .background import brighten_background, background_fill_color
 from .silver import correct_silver
 from .enhance import enhance_quality, blur_score
-from .compose import compose
+from .compose import compose, crop_to_frame
 
 
 def process_image(bgr: np.ndarray, config: StudioConfig = None, return_mask: bool = False):
     config = config or StudioConfig()
 
     mask = segment_product(bgr)
+
+    if config.mode == "crop":
+        final = crop_to_frame(bgr, mask, config)
+        if return_mask:
+            return final, mask
+        return final
 
     stage1 = brighten_background(bgr, mask, config)
     stage2 = correct_silver(stage1, mask, config)

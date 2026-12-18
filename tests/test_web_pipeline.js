@@ -104,7 +104,7 @@ function check(name, cond, detail) {
 }
 
 const { img, product, gemMask, ringMask } = makeSyntheticRing(1000);
-const cfg = Object.assign({}, SS.DEFAULT_CONFIG, { outputSize: 1000, margin: 0.12, sharpen: 'always' });
+const cfg = Object.assign({}, SS.DEFAULT_CONFIG, { mode: 'studio', outputSize: 1000, margin: 0.12, sharpen: 'always' });
 
 // 1) کادربندی
 const probe = new Uint8Array(1000 * 1000);
@@ -175,7 +175,7 @@ const sharpOut = silverLap(enhanced, silverSel);
 check('شارپ‌شدن نقره', sharpOut > sharpIn, `${sharpIn.toFixed(2)} -> ${sharpOut.toFixed(2)}`);
 
 // 6) روشنایی محصول
-const pbCfg = Object.assign({}, SS.DEFAULT_CONFIG, { productBrightness: 0.4 });
+const pbCfg = Object.assign({}, SS.DEFAULT_CONFIG, { mode: 'studio', productBrightness: 0.4 });
 const { L: Lin } = SS.rgbToLab(img);
 const brightened = SS.brightenProduct(img, product, pbCfg);
 const { L: Lout } = SS.rgbToLab(brightened);
@@ -187,5 +187,33 @@ const untouched = SS.brightenProduct(img, product, Object.assign({}, SS.DEFAULT_
 let same = true;
 for (let i = 0; i < untouched.data.length; i++) if (untouched.data[i] !== img.data[i]) { same = false; break; }
 check('روشنایی صفر = بدون تغییر', same);
+
+
+// 7) کراپ ساده — بدون تغییر رنگ و کیفیت
+const cropCfg = (ratio) => Object.assign({}, SS.DEFAULT_CONFIG, { mode: 'crop', margin: 0.12, aspectRatio: ratio });
+const probe2 = new Uint8Array(1000 * 1000);
+for (let y = 400; y < 800; y++) for (let x = 300; x < 700; x++) probe2[y * 1000 + x] = 255;
+const uniq = { width: 1000, height: 1000, data: new Uint8ClampedArray(1000 * 1000 * 4) };
+for (let i = 0; i < 1000 * 1000; i++) { uniq.data[i * 4] = i % 251; uniq.data[i * 4 + 1] = (i * 7) % 251; uniq.data[i * 4 + 2] = (i * 13) % 251; uniq.data[i * 4 + 3] = 255; }
+
+const sq = SS.processImage(uniq, probe2, null, cropCfg(1));
+check('کراپ مربع: ابعاد', sq.width === 527 && sq.height === 527, `${sq.width}x${sq.height}`);
+let bx0 = 1e9, by0 = 1e9, bx1 = -1, by1 = -1;
+for (let y = 0; y < sq.height; y++) for (let x = 0; x < sq.width; x++) {
+  if (probe2[(y + 337) * 1000 + (x + 237)] > 127) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+}
+check('کراپ مربع: محصول در مرکز', Math.abs((bx0 + bx1) / 2 - (sq.width - 1) / 2) <= 1 && Math.abs((by0 + by1) / 2 - (sq.height - 1) / 2) <= 1);
+
+const ws = SS.processImage(uniq, probe2, null, cropCfg(16 / 9));
+check('کراپ 16:9: نسبت ابعاد', Math.abs(ws.width / ws.height - 16 / 9) < 0.01, `${ws.width}x${ws.height}`);
+const hs = SS.processImage(uniq, probe2, null, cropCfg(4 / 3));
+check('کراپ 4:3: نسبت ابعاد', Math.abs(hs.width / hs.height - 4 / 3) < 0.01, `${hs.width}x${hs.height}`);
+
+let identical = true;
+for (let y = 420; y < 780; y += 7) for (let x = 320; x < 680; x += 7) {
+  const p = ((y - 337) * sq.width + (x - 237)) * 4, q = (y * 1000 + x) * 4;
+  if (sq.data[p] !== uniq.data[q] || sq.data[p + 1] !== uniq.data[q + 1] || sq.data[p + 2] !== uniq.data[q + 2]) { identical = false; }
+}
+check('کراپ: پیکسل‌ها دست‌نخورده', identical);
 
 process.exit(failures ? 1 : 0);
