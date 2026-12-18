@@ -110,7 +110,7 @@ const cfg = Object.assign({}, SS.DEFAULT_CONFIG, { outputSize: 1000, margin: 0.1
 const probe = new Uint8Array(1000 * 1000);
 for (let y = 400; y < 800; y++) for (let x = 300; x < 700; x++) probe[y * 1000 + x] = 255;
 const canvas = SS.compose({ width: 1000, height: 1000, data: new Uint8ClampedArray(1000 * 1000 * 4).fill(30) },
-  probe, [240, 240, 240], cfg);
+  probe, SS.maskToSoft(probe, 1000, 1000), [240, 240, 240], cfg);
 let minX = 1e9, minY = 1e9, maxX = -1, maxY = -1;
 for (let y = 0; y < 1000; y++) for (let x = 0; x < 1000; x++) {
   const p = (y * 1000 + x) * 4;
@@ -122,7 +122,7 @@ check('کادربندی: مرکز', Math.abs(cxOut - 500) <= 2 && Math.abs(cyOut
 check('کادربندی: فاصله تا کادر', Math.abs(marginOut - 120) <= 3, `${marginOut}px (هدف 120)`);
 
 // 2 و 3 و 4) پایپ‌لاین کامل
-const out = SS.processImage(img, product, cfg);
+const out = SS.processImage(img, product, null, cfg);
 
 const gemIn = erodeMask(gemMask, 1000, 1000, 7);
 const gemInStats = hsvOf(img, i => gemIn[i] > 0);
@@ -173,5 +173,19 @@ const enhanced = SS.enhanceQuality(img, product, cfg);
 const sharpIn = silverLap(img, silverSel);
 const sharpOut = silverLap(enhanced, silverSel);
 check('شارپ‌شدن نقره', sharpOut > sharpIn, `${sharpIn.toFixed(2)} -> ${sharpOut.toFixed(2)}`);
+
+// 6) روشنایی محصول
+const pbCfg = Object.assign({}, SS.DEFAULT_CONFIG, { productBrightness: 0.4 });
+const { L: Lin } = SS.rgbToLab(img);
+const brightened = SS.brightenProduct(img, product, pbCfg);
+const { L: Lout } = SS.rgbToLab(brightened);
+let linSum = 0, loutSum = 0, lcnt = 0;
+for (let i = 0; i < 1000 * 1000; i++) if (ringIn[i] > 0) { linSum += Lin[i]; loutSum += Lout[i]; lcnt++; }
+const dL = loutSum / lcnt - linSum / lcnt;
+check('روشن‌شدن محصول', dL > 15, `ΔL = ${dL.toFixed(1)}`);
+const untouched = SS.brightenProduct(img, product, Object.assign({}, SS.DEFAULT_CONFIG));
+let same = true;
+for (let i = 0; i < untouched.data.length; i++) if (untouched.data[i] !== img.data[i]) { same = false; break; }
+check('روشنایی صفر = بدون تغییر', same);
 
 process.exit(failures ? 1 : 0);
